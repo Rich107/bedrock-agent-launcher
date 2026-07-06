@@ -28,6 +28,104 @@ The cache is per-machine and git-ignored — run `--refresh` once on each machin
 
 ---
 
+## Task runner (`just`)
+
+A [`justfile`](https://github.com/casey/just) wraps the critical commands. It is a
+thin orchestrator — every recipe delegates to the Python script, a helper in
+`scripts/`, `pytest`, or `pip3`; no logic lives in the justfile itself.
+
+> `just search` needs [`fzf`](https://github.com/junegunn/fzf) (`brew install fzf`).
+> Without it, use `just list <query>`.
+
+```bash
+just                 # list all recipes
+just deps            # pip3 install boto3 (only needed for refresh)
+just refresh         # rebuild the cache from AWS
+just search [query]  # interactive fzf picker → opens the chosen agent
+just list [query]    # plain, non-interactive list (empty = all)
+just open <agentId>  # open that agent in the browser
+just raycast <query> # open the best match
+just alfred <query>  # emit Alfred Script Filter JSON
+just test            # run the unit test suite
+```
+
+| Recipe            | Delegates to                            |
+| ----------------- | --------------------------------------- |
+| `deps`            | `pip3 install boto3`                     |
+| `aws-configure`   | `scripts/aws-configure.sh` (1Password)  |
+| `whoami`          | `aws sts get-caller-identity`           |
+| `refresh`         | `bedrock_agents.py --refresh`           |
+| `search [query]`  | `scripts/search.sh` (fzf picker → open) |
+| `list [query]`    | `bedrock_agents.py "<query>"`           |
+| `open <agentId>`  | `bedrock_agents.py --open <agentId>`    |
+| `raycast <query>` | `bedrock_agents.py --raycast "<query>"` |
+| `alfred <query>`  | `bedrock_agents.py --alfred "<query>"`  |
+| `test`            | `python3 -m pytest`                     |
+
+All AWS-touching recipes (`aws-configure`, `whoami`, `refresh`) use `AWS_REGION`,
+defaulting to `eu-west-2`. Override it from the environment or per-command:
+
+```bash
+just refresh                   # eu-west-2 (default)
+AWS_REGION=us-east-1 just refresh   # override via env
+just aws-configure us-east-1        # override aws-configure's region arg
+```
+
+---
+
+## Credentials (1Password)
+
+`just refresh` needs AWS credentials. `just aws-configure` pulls them from 1Password
+and writes them into `~/.aws` for you — so nothing is typed or pasted by hand.
+
+### 1. Get an access key from AWS
+
+You need an IAM access key with **read** access to Bedrock agents
+(`bedrock:ListAgents`, `bedrock:ListAgentAliases`).
+
+1. AWS Console → **IAM → Users → *your user* → Security credentials**.
+2. Under **Access keys**, choose **Create access key** → *Command Line Interface (CLI)*.
+3. Copy the **Access key ID** and the **Secret access key** — the secret is shown once.
+   (If you already have a key and lost the secret, create a new one and delete the old.)
+
+> Least-privilege: the launcher only reads. An IAM policy allowing
+> `bedrock:ListAgents` and `bedrock:ListAgentAliases` is enough.
+
+### 2. Store the key in 1Password
+
+Create (or edit) a 1Password item so the configure script can find it:
+
+| Setting     | Value                                                               |
+| ----------- | ------------------------------------------------------------------- |
+| Account     | `my.1password.com`                                                  |
+| Item title  | `AWS Access Keys`                                                   |
+| Access key  | field labelled `AWS Access key` (or `Access Key ID`, or `username`) |
+| Secret key  | field labelled `AWS Secret access key` (or `Secret Access Key`, or `password`) |
+
+The script tries those label variants in order, so an API-Credential item, a Login
+item, or a custom item all work as long as one label from each row matches.
+
+To change the item title or account, set `OP_ITEM` / `OP_ACCOUNT` in your
+environment, or edit the defaults at the top of
+[`scripts/aws-configure.sh`](scripts/aws-configure.sh).
+
+### 3. Configure and refresh
+
+```bash
+op signin                      # if 1Password CLI isn't unlocked
+just aws-configure             # writes creds into ~/.aws (default region eu-west-2)
+just aws-configure us-east-1   # ...or pin a different region
+just whoami                    # verify: prints the AWS account / IAM identity
+AWS_REGION=eu-west-2 just refresh
+```
+
+Re-run `just aws-configure` whenever you rotate the access key in AWS.
+
+**Requirements:** the [1Password CLI](https://developer.1password.com/docs/cli/) (`op`)
+and the [AWS CLI](https://aws.amazon.com/cli/) (`aws`) installed and on `PATH`.
+
+---
+
 ## First-time setup
 
 ```bash
@@ -87,13 +185,13 @@ Resolved via the standard boto3 credential chain — only used by `--refresh`.
    - **Language**: `/bin/bash`.
    - **Script**:
      ```bash
-     python3 /Users/richard.ellison/Projects/bedrock-agent-launcher/bedrock_agents.py --alfred "$1"
+     python3 /path/to/bedrock-agent-launcher/bedrock_agents.py --alfred "$1"
      ```
 3. Connect the Script Filter to an **Open URL** action, with the URL set to `{query}`
    (each result's `arg` is the agent's console URL).
 4. *(Optional)* Add a second keyword (e.g. `bedrock-refresh`) running a **Run Script**:
    ```bash
-   AWS_REGION=eu-west-2 python3 /Users/richard.ellison/Projects/bedrock-agent-launcher/bedrock_agents.py --refresh
+   AWS_REGION=eu-west-2 python3 /path/to/bedrock-agent-launcher/bedrock_agents.py --refresh
    ```
 
 Now type your keyword + part of an agent name/id/alias, hit ↵, and the console opens.
@@ -109,7 +207,7 @@ The script carries the Raycast metadata block at the top, so it works as a Rayca
 2. Run **Search Bedrock Agents** and type your query — matches are listed in compact mode.
 3. *(Optional)* To make Raycast **open** the best match directly, add a shell-type script command that runs:
    ```bash
-   python3 /Users/richard.ellison/Projects/bedrock-agent-launcher/bedrock_agents.py --raycast "$1"
+   python3 /path/to/bedrock-agent-launcher/bedrock_agents.py --raycast "$1"
    ```
 
 ---
