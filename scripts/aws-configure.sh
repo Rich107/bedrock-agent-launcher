@@ -9,7 +9,7 @@ set -e
 # 1Password account + item to read the AWS key from. Override via the
 # environment (export OP_ITEM=... / OP_ACCOUNT=...) to match your own vault.
 OP_ACCOUNT="${OP_ACCOUNT:-my.1password.com}"
-OP_ITEM="${OP_ITEM:-AWS Access Keys}"
+OP_ITEM="${OP_ITEM:-Forsyte - AWS Rich Ellison Keys}"
 DEFAULT_REGION="${1:-us-east-1}"
 DEFAULT_OUTPUT="${2:-json}"
 
